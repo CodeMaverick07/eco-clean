@@ -1,0 +1,390 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = "postgresql://ecoclean:ecoclean123@localhost:5432/ecoclean_db"
+}
+
+// ──────────────────────────────────────────────
+// Enums
+// ──────────────────────────────────────────────
+
+enum Role {
+  VOLUNTEER
+  ORGANIZER
+  ADMIN
+}
+
+enum EventStatus {
+  UPCOMING
+  ONGOING
+  COMPLETED
+}
+
+enum GalleryType {
+  BEFORE
+  AFTER
+  DURING
+}
+
+enum PosterTemplate {
+  MINIMAL
+  BOLD
+  INFOGRAPHIC
+}
+
+enum BadgeAudience {
+  VOLUNTEER
+  ORGANIZER
+}
+
+enum RewardRedemptionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ──────────────────────────────────────────────
+// NextAuth Models
+// ──────────────────────────────────────────────
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ──────────────────────────────────────────────
+// Core Platform Models
+// ──────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          Role      @default(VOLUNTEER)
+  points        Int       @default(0)
+  reliabilityScore Float  @default(0)
+  referralCount    Int    @default(0)
+  badges              String[]
+  trainingCompleted   Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  // NextAuth relations
+  accounts Account[]
+  sessions Session[]
+
+  // Platform relations
+  participations   EventParticipation[]
+  wasteReports     WasteReport[]
+  organizedEvents  Event[]             @relation("organizer")
+  certificates     Certificate[]
+  leaderboard      Leaderboard?
+  organizerProfile OrganizerProfile?
+  galleryUploads   EventGallery[]
+  pointsLogs       PointsLog[]
+  abuseReportsFiled    AbuseReport[] @relation("abuseReporter")
+  abuseReportsResolved AbuseReport[] @relation("abuseResolver")
+  aiStatReports        AiStatReport[] @relation("AiStatReportOrganizer")
+  earnedBadges         UserBadge[]
+  rewardRedemptions    RewardRedemption[]
+}
+
+model Event {
+  id          String      @id @default(cuid())
+  title       String
+  description String      @db.Text
+  location    String
+  latitude    Float
+  longitude   Float
+  date        DateTime
+  status      EventStatus @default(UPCOMING)
+  coverImage  String?
+  wasteGoalKg Float
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  organizerId String
+  organizer   User   @relation("organizer", fields: [organizerId], references: [id], onDelete: Cascade)
+
+  participants EventParticipation[]
+  wasteReports WasteReport[]
+  gallery      EventGallery[]
+  certificates Certificate[]
+  aiStatReports AiStatReport[]
+}
+
+model EventParticipation {
+  id               String   @id @default(cuid())
+  joinedAt         DateTime @default(now())
+  rating           Int?
+  organizerRating  Int?
+  feedback         String?  @db.Text
+  certificateIssued Boolean @default(false)
+
+  userId  String
+  eventId String
+  user    User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event   Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId])
+}
+
+model WasteReport {
+  id                 String   @id @default(cuid())
+  imageUrl           String
+  imageHash          String?
+  imagePHash         String?
+  detectedWasteTypes String[]
+  weightKg           Float
+  isValid            Boolean  @default(false)
+  validatedAt        DateTime?
+  fraudScore         Float    @default(0)
+  isSuspicious       Boolean  @default(false)
+  suspiciousReasons  String[]
+  metadataCapturedAt DateTime?
+  metadataLat        Float?
+  metadataLng        Float?
+  impactScore        Float?
+  createdAt          DateTime @default(now())
+
+  eventId String
+  userId  String
+  event   Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user    User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EventGallery {
+  id        String      @id @default(cuid())
+  imageUrl  String
+  caption   String?
+  type      GalleryType
+  isApproved Boolean    @default(false)
+  createdAt DateTime    @default(now())
+
+  eventId      String
+  uploadedById String
+  event        Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  uploadedBy   User  @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+}
+
+model Leaderboard {
+  id                  String   @id @default(cuid())
+  totalPoints         Int      @default(0)
+  totalEventsAttended Int      @default(0)
+  totalWasteKg        Float    @default(0)
+  rank                Int
+  updatedAt           DateTime @updatedAt
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Certificate {
+  id             String   @id @default(cuid())
+  issuedAt       DateTime @default(now())
+  certificateUrl String
+
+  userId  String
+  eventId String
+  user    User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event   Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+model OrganizerProfile {
+  id                   String  @id @default(cuid())
+  bio                  String? @db.Text
+  totalEventsOrganized Int     @default(0)
+  averageRating        Float   @default(0)
+  isVerified           Boolean @default(false)
+  trustScore           Float   @default(0)
+  verificationRequested Boolean @default(false)
+  verificationRequestedAt DateTime?
+  lastReportsVisitedAt DateTime?
+  defaultRadiusKm      Int     @default(25)
+  monthlyWasteGoalKg   Float   @default(100)
+  organizerBadges      String[]
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ImpactTier {
+  id         String  @id @default(cuid())
+  name       String  @unique
+  minPoints  Int
+  icon       String?
+  color      String?
+  rankOrder  Int     @unique
+  isActive   Boolean @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model BadgeCatalog {
+  id          String       @id @default(cuid())
+  key         String       @unique
+  name        String
+  description String       @db.Text
+  audience    BadgeAudience
+  metric      String
+  threshold   Float
+  icon        String?
+  color       String?
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  userBadges  UserBadge[]
+}
+
+model UserBadge {
+  id         String   @id @default(cuid())
+  earnedAt   DateTime?
+  progress   Float    @default(0)
+  isEarned   Boolean  @default(false)
+
+  userId     String
+  badgeKey   String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge      BadgeCatalog @relation(fields: [badgeKey], references: [key], onDelete: Cascade)
+
+  @@unique([userId, badgeKey])
+  @@index([userId, isEarned])
+}
+
+model RewardCatalog {
+  id            String   @id @default(cuid())
+  key           String   @unique
+  name          String
+  description   String   @db.Text
+  requiredPoints Int
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  redemptions   RewardRedemption[]
+}
+
+model RewardRedemption {
+  id           String   @id @default(cuid())
+  rewardKey    String
+  status       RewardRedemptionStatus @default(PENDING)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  organizerId  String
+  organizer    User     @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  reward       RewardCatalog @relation(fields: [rewardKey], references: [key], onDelete: Cascade)
+
+  @@unique([organizerId, rewardKey])
+  @@index([status, createdAt])
+}
+
+model AiStatReport {
+  id                 String   @id @default(cuid())
+  createdAt          DateTime @default(now())
+
+  organizerId        String
+  eventId            String
+  imageUrl           String
+
+  wasteTypes         String[]
+  confidence         Json?
+  estimatedWeightKg  Float?
+  impactScore        Float?
+  summary            String?  @db.Text
+  needsReview        Boolean  @default(false)
+
+  posterTemplate     PosterTemplate?
+  posterImageUrl     String?
+
+  organizer          User     @relation("AiStatReportOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  event              Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([organizerId, createdAt])
+  @@index([eventId, createdAt])
+}
+
+model PartnerInquiry {
+  id            String   @id @default(cuid())
+  name          String
+  organization  String?
+  email         String
+  message       String   @db.Text
+  createdAt     DateTime @default(now())
+}
+
+enum AbuseTargetType {
+  USER
+  EVENT
+}
+
+enum AbuseReportStatus {
+  OPEN
+  RESOLVED
+  REJECTED
+}
+
+model AbuseReport {
+  id          String   @id @default(cuid())
+  targetType  AbuseTargetType
+  targetId    String
+  reason      String   @db.Text
+  status      AbuseReportStatus @default(OPEN)
+  createdAt   DateTime @default(now())
+  resolvedAt  DateTime?
+
+  reporterId  String
+  reporter    User     @relation("abuseReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  resolvedById String?
+  resolvedBy   User?    @relation("abuseResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetId])
+  @@index([status, createdAt])
+}
+
+model PointsLog {
+  id          String   @id @default(cuid())
+  points      Int
+  reason      String
+  createdAt   DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

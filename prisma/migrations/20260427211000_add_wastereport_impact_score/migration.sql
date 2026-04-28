@@ -1,0 +1,2 @@
+ALTER TABLE "WasteReport" ADD COLUMN "impactScore" DOUBLE PRECISION;
+
